@@ -1,0 +1,84 @@
+name: Build Chatplane IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      server_url:
+        description: '聊天服务器地址'
+        required: true
+        default: 'https://chatplane-connect.app.workbuddy.host/'
+      share_code:
+        description: '分享码'
+        required: true
+        default: 'RQS5ZO3NO2'
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inject server config
+        env:
+          URL: ${{ github.event.inputs.server_url || 'https://chatplane-connect.app.workbuddy.host/' }}
+          SC: ${{ github.event.inputs.share_code || 'RQS5ZO3NO2' }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          url = os.environ['URL'].rstrip('/')
+          sc = os.environ['SC']
+          p = 'ChatplaneiOS/Network/Config.swift'
+          s = open(p, encoding='utf-8').read()
+          s = re.sub(r'(static let defaultServer\s*=\s*)"[^"]*"', r'\1"' + url + '"', s)
+          s = re.sub(r'(static let defaultShareCode\s*=\s*)"[^"]*"', r'\1"' + sc + '"', s)
+          open(p, 'w', encoding='utf-8').write(s)
+          print(s[:800])
+          PY
+
+      - name: Select Xcode 15.2
+        run: sudo xcode-select -s /Applications/Xcode_15.2.app || true
+
+      - name: Archive (ad-hoc, no developer account)
+        run: |
+          xcodebuild -project ChatplaneiOS.xcodeproj \
+            -scheme Chatplane \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath $RUNNER_TEMP/Chatplane.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="-" \
+            clean archive
+
+      - name: Export IPA
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath $RUNNER_TEMP/Chatplane.xcarchive \
+            -exportPath $RUNNER_TEMP/export \
+            -exportOptionsPlist ios-build/ExportOptions.plist \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Locate IPA
+        run: |
+          IPA=$(find $RUNNER_TEMP/export -name '*.ipa' | head -1)
+          test -n "$IPA" || { echo "no ipa produced"; exit 1; }
+          mkdir -p artifacts
+          cp "$IPA" artifacts/Chatplane.ipa
+          ls -lh artifacts/
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chatplane-IPA
+          path: artifacts/Chatplane.ipa
+          retention-days: 90
+
+      - name: Publish to Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ipa-latest
+          name: Chatplane IPA (latest)
+          files: artifacts/Chatplane.ipa
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
