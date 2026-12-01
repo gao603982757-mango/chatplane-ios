@@ -51,21 +51,15 @@ jobs:
             CODE_SIGN_IDENTITY="-" \
             clean archive
 
-      - name: Export IPA
+      - name: Build IPA (unsigned, no Apple account needed)
         run: |
-          xcodebuild -exportArchive \
-            -archivePath $RUNNER_TEMP/Chatplane.xcarchive \
-            -exportPath $RUNNER_TEMP/export \
-            -exportOptionsPlist ios-build/ExportOptions.plist \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Locate IPA
-        run: |
-          IPA=$(find $RUNNER_TEMP/export -name '*.ipa' | head -1)
-          test -n "$IPA" || { echo "no ipa produced"; exit 1; }
-          mkdir -p artifacts
-          cp "$IPA" artifacts/Chatplane.ipa
-          ls -lh artifacts/
+          APP=$(find $RUNNER_TEMP/Chatplane.xcarchive/Products/Applications -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP" || { echo "no .app in archive"; exit 1; }
+          mkdir -p $RUNNER_TEMP/ipa/Payload artifacts
+          cp -R "$APP" $RUNNER_TEMP/ipa/Payload/
+          cd $RUNNER_TEMP/ipa
+          zip -qr $GITHUB_WORKSPACE/artifacts/Chatplane.ipa Payload
+          ls -lh $GITHUB_WORKSPACE/artifacts/
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
